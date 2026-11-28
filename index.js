@@ -38,22 +38,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // NEW: Send via ntfy
+
+  // NEW: Send via ntfy (Handles Supabase Webhook format)
   if (req.method === 'POST' && req.url === '/send-ntfy') {
     let body = '';
     req.on('data', chunk => body += chunk);
     req.on('end', async () => {
       try {
         const data = JSON.parse(body);
-        const { userId, title, message } = data;
         
-        if (!userId || !title || !message) {
+        // Extract from Supabase payload OR direct curl payload
+        const record = data.record || data; 
+        const userId = record.user_id || data.userId;
+        const title = record.title || data.title || 'LU Connect';
+        const message = record.body || record.message || data.message;
+        
+        if (!userId || !message) {
+          console.log('Missing userId or message in payload:', data);
           res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Missing userId, title, or message' }));
+          res.end(JSON.stringify({ error: 'Missing userId or message' }));
           return;
         }
 
-        const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${userId}`;
+        const topicUrl = `https://ntfy.sh/lu-connect-user-${userId}`;
         console.log(`Sending ntfy to: ${topicUrl}`);
 
         // Send HTTP POST to ntfy
@@ -78,7 +85,7 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ error: 'Ntfy delivery failed', details: errText }));
         }
       } catch (e) {
-        console.error(e);
+        console.error('Error parsing payload:', e);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Server error' }));
       }
