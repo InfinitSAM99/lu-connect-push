@@ -5,11 +5,9 @@ const { Expo } = require('expo-server-sdk');
 const port = process.env.PORT || 3000;
 const expo = new Expo();
 
-// Simple file-based storage for tokens (We will move this to Supabase later)
 const TOKEN_FILE = 'tokens.json';
 let pushTokens = [];
 
-// Load tokens on startup
 if (fs.existsSync(TOKEN_FILE)) {
   try {
     pushTokens = JSON.parse(fs.readFileSync(TOKEN_FILE));
@@ -23,7 +21,6 @@ function saveTokens() {
 }
 
 const server = http.createServer(async (req, res) => {
-  // CORS Headers so your React Native app can talk to it
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -34,14 +31,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 1. Health Check (Cron job hits this)
   if (req.method === 'GET' && req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('LU Connect push service alive\n');
     return;
   }
 
-  // 2. Register Token (App hits this)
   if (req.method === 'POST' && req.url === '/register') {
     let body = '';
     req.on('data', chunk => body += chunk);
@@ -49,8 +44,10 @@ const server = http.createServer(async (req, res) => {
       try {
         const data = JSON.parse(body);
         const token = data.token;
+        console.log('Registering token:', token);
 
         if (!token || !Expo.isExpoPushToken(token)) {
+          console.log('Invalid token rejected:', token);
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'Invalid Expo push token' }));
           return;
@@ -71,7 +68,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 3. Send Push Notification (Supabase or Admin hits this)
   if (req.method === 'POST' && req.url === '/send') {
     let body = '';
     req.on('data', chunk => body += chunk);
@@ -79,6 +75,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const data = JSON.parse(body);
         const { title, message } = data;
+        console.log('Sending push:', title, message);
 
         if (!title || !message) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -92,7 +89,6 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        // Prepare the messages
         const messages = pushTokens.map(token => ({
           to: token,
           sound: 'default',
@@ -100,12 +96,12 @@ const server = http.createServer(async (req, res) => {
           body: message,
         }));
 
-        // Send them via Expo
         const chunks = expo.chunkPushNotifications(messages);
         const tickets = [];
         for (let chunk of chunks) {
           try {
             const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
+            console.log('Expo ticket response:', JSON.stringify(ticketChunk, null, 2));
             tickets.push(...ticketChunk);
           } catch (error) {
             console.error('Error sending chunk', error);
@@ -115,6 +111,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, sent: tickets.length }));
       } catch (e) {
+        console.error(e);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Server error' }));
       }
@@ -122,7 +119,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 404 for anything else
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found\n');
 });
