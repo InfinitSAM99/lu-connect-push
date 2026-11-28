@@ -56,6 +56,7 @@ const server = http.createServer(async (req, res) => {
         if (!pushTokens.includes(token)) {
           pushTokens.push(token);
           saveTokens();
+          console.log('Token saved successfully! Total tokens:', pushTokens.length);
         }
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -76,6 +77,7 @@ const server = http.createServer(async (req, res) => {
         const data = JSON.parse(body);
         const { title, message } = data;
         console.log('Sending push:', title, message);
+        console.log('Current tokens:', pushTokens);
 
         if (!title || !message) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -104,14 +106,14 @@ const server = http.createServer(async (req, res) => {
             console.log('Expo ticket response:', JSON.stringify(ticketChunk, null, 2));
             tickets.push(...ticketChunk);
           } catch (error) {
-            console.error('Error sending chunk', error);
+            console.error('Error sending chunk to Expo:', error);
           }
         }
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, sent: tickets.length }));
       } catch (e) {
-        console.error(e);
+        console.error('Catch error:', e);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Server error' }));
       }
