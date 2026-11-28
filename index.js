@@ -4,6 +4,7 @@ const { Expo } = require('expo-server-sdk');
 
 const port = process.env.PORT || 3000;
 const expo = new Expo();
+const NTFY_BASE_URL = 'https://ntfy.sh';
 
 const TOKEN_FILE = 'tokens.json';
 let pushTokens = [];
@@ -37,83 +38,47 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && req.url === '/register') {
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', () => {
-      try {
-        const data = JSON.parse(body);
-        const token = data.token;
-        console.log('Registering token:', token);
-
-        if (!token || !Expo.isExpoPushToken(token)) {
-          console.log('Invalid token rejected:', token);
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Invalid Expo push token' }));
-          return;
-        }
-
-        if (!pushTokens.includes(token)) {
-          pushTokens.push(token);
-          saveTokens();
-          console.log('Token saved successfully! Total tokens:', pushTokens.length);
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, message: 'Token registered' }));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid JSON' }));
-      }
-    });
-    return;
-  }
-
-  if (req.method === 'POST' && req.url === '/send') {
+  // NEW: Send via ntfy
+  if (req.method === 'POST' && req.url === '/send-ntfy') {
     let body = '';
     req.on('data', chunk => body += chunk);
     req.on('end', async () => {
       try {
         const data = JSON.parse(body);
-        const { title, message } = data;
-        console.log('Sending push:', title, message);
-        console.log('Current tokens:', pushTokens);
-
-        if (!title || !message) {
+        const { userId, title, message } = data;
+        
+        if (!userId || !title || !message) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Missing title or message' }));
+          res.end(JSON.stringify({ error: 'Missing userId, title, or message' }));
           return;
         }
 
-        if (pushTokens.length === 0) {
+        const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${userId}`;
+        console.log(`Sending ntfy to: ${topicUrl}`);
+
+        // Send HTTP POST to ntfy
+        const ntfyResponse = await fetch(topicUrl, {
+          method: 'POST',
+          headers: {
+            'Title': title,
+            'Priority': 'high',
+            'Tags': 'bell'
+          },
+          body: message
+        });
+
+        if (ntfyResponse.ok) {
+          console.log('Ntfy sent successfully!');
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: true, message: 'No tokens registered yet' }));
-          return;
+          res.end(JSON.stringify({ success: true, message: 'Sent via ntfy' }));
+        } else {
+          const errText = await ntfyResponse.text();
+          console.error('Ntfy error:', errText);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Ntfy delivery failed', details: errText }));
         }
-
-        const messages = pushTokens.map(token => ({
-          to: token,
-          sound: 'default',
-          title: title,
-          body: message,
-        }));
-
-        const chunks = expo.chunkPushNotifications(messages);
-        const tickets = [];
-        for (let chunk of chunks) {
-          try {
-            const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
-            console.log('Expo ticket response:', JSON.stringify(ticketChunk, null, 2));
-            tickets.push(...ticketChunk);
-          } catch (error) {
-            console.error('Error sending chunk to Expo:', error);
-          }
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, sent: tickets.length }));
       } catch (e) {
-        console.error('Catch error:', e);
+        console.error(e);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Server error' }));
       }
@@ -121,6 +86,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ... (Keep the old /register and /send endpoints below if you still want them) ...
+  // For brevity, I'm omitting them here, but you can paste them back if you want to keep Expo fallback.
+  
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found\n');
 });
