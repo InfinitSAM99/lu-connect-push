@@ -38,8 +38,38 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && req.url === '/register') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', () => {
+      try {
+        const data = JSON.parse(body);
+        const token = data.token;
+        console.log('Registering token:', token);
 
-  // NEW: Send via ntfy (Handles Supabase Webhook format)
+        if (!token || !Expo.isExpoPushToken(token)) {
+          console.log('Invalid token rejected:', token);
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Invalid Expo push token' }));
+          return;
+        }
+
+        if (!pushTokens.includes(token)) {
+          pushTokens.push(token);
+          saveTokens();
+          console.log('Token saved successfully! Total tokens:', pushTokens.length);
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, message: 'Token registered' }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid JSON' }));
+      }
+    });
+    return;
+  }
+
   if (req.method === 'POST' && req.url === '/send-ntfy') {
     let body = '';
     req.on('data', chunk => body += chunk);
@@ -47,7 +77,6 @@ const server = http.createServer(async (req, res) => {
       try {
         const data = JSON.parse(body);
         
-        // Extract from Supabase payload OR direct curl payload
         const record = data.record || data; 
         const userId = record.user_id || data.userId;
         const title = record.title || data.title || 'LU Connect';
@@ -60,16 +89,15 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        const topicUrl = `https://ntfy.sh/lu-connect-user-${userId}`;
+        const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${userId}`;
         console.log(`Sending ntfy to: ${topicUrl}`);
 
-        // Send HTTP POST to ntfy
         const ntfyResponse = await fetch(topicUrl, {
           method: 'POST',
           headers: {
             'Title': title,
             'Priority': 'high',
-            'Tags': 'bell'
+            'Tags': 'chat'
           },
           body: message
         });
@@ -93,9 +121,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // ... (Keep the old /register and /send endpoints below if you still want them) ...
-  // For brevity, I'm omitting them here, but you can paste them back if you want to keep Expo fallback.
-  
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found\n');
 });
