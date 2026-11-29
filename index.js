@@ -167,7 +167,7 @@ const server = http.createServer(async (req, res) => {
       // Format for the app
       const formatted = data.hits.map((video) => ({
         id: `pixabay-${video.id}`,
-        video_url: video.videos.medium?.url || video.videos.small?.url,
+        video_url: video.videos.small?.url || video.videos.tiny?.url,
         thumbnail_url: video.videos.medium?.thumbnail,
         caption: video.tags || 'Campus Life',
         profiles: {
