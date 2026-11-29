@@ -147,6 +147,50 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+
+  // --- PIXABAY VIDEO PROXY ---
+  if (req.method === 'GET' && req.url.startsWith('/pixabay')) {
+    try {
+      const PIXABAY_API_KEY = '58893004-aca5e93b4a9fec879629cee95'; // Move this to process.env later
+      const query = 'university,student,technology,africa,education';
+      
+      const pixabayUrl = `https://pixabay.com/api/videos/?key=${PIXABAY_API_KEY}&q=${encodeURIComponent(query)}&per_page=10&safesearch=true`;
+      const response = await fetch(pixabayUrl);
+      const data = await response.json();
+
+      if (!data.hits) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Pixabay fetch failed' }));
+        return;
+      }
+
+      // Format for the app
+      const formatted = data.hits.map((video) => ({
+        id: `pixabay-${video.id}`,
+        video_url: video.videos.medium?.url || video.videos.small?.url,
+        thumbnail_url: video.videos.medium?.thumbnail,
+        caption: video.tags || 'Campus Life',
+        profiles: {
+          full_name: 'LU Discover',
+          avatar_url: 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png',
+        },
+        user_id: 'pixabay-bot',
+        likes_count: Math.floor(Math.random() * 5000),
+        comments_count: Math.floor(Math.random() * 200),
+        is_liked: false,
+        is_external: true,
+      }));
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(formatted));
+    } catch (e) {
+      console.error('Pixabay Proxy error:', e);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Server error' }));
+    }
+    return;
+  }
+
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found\n');
 });
