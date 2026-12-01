@@ -60,7 +60,6 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        // Generate the token
         const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
           identity: participantId || participantName,
           name: participantName,
@@ -70,8 +69,6 @@ const server = http.createServer(async (req, res) => {
         at.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true });
 
         const token = await at.toJwt();
-
-        // Generate the E2EE Shared Key
         const sharedKey = crypto.randomBytes(32).toString('hex');
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -118,11 +115,54 @@ const server = http.createServer(async (req, res) => {
     req.on('end', async () => {
       try {
         const data = JSON.parse(body);
-        const record = data.record || data; 
+        const record = data.record || data;
+
+        // --- 1. HANDLE INCOMING CALLS ---
+        if (data.table === 'active_calls' && record.receiver_id) {
+          const receiverId = record.receiver_id;
+          const callerId = record.caller_id;
+          const callId = record.id;
+
+          const title = 'Incoming LU Connect Call';
+          const message = 'Tap to answer';
+
+          const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${receiverId}`;
+          const https = require('https');
+          const url = new URL(topicUrl);
+
+          const options = {
+            hostname: url.hostname,
+            path: url.pathname,
+            method: 'POST',
+            headers: {
+              'Title': title,
+              'Priority': 'urgent',
+              'Tags': 'phone,ring',
+              'Click': `luconnectnative://auth-callback?callId=${callId}&isIncoming=true&callerId=${callerId}`,
+              'Content-Length': Buffer.byteLength(message)
+            }
+          };
+
+          await new Promise((resolve, reject) => {
+            const req = https.request(options, (res) => {
+              res.on('data', () => {});
+              res.on('end', () => resolve({ ok: res.statusCode === 200 }));
+            });
+            req.on('error', reject);
+            req.write(message);
+            req.end();
+          });
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+          return;
+        }
+
+        // --- 2. HANDLE STANDARD NOTIFICATIONS ---
         const userId = record.user_id || data.userId;
         const title = record.title || data.title || 'LU Connect';
         const message = record.body || record.message || data.message;
-        
+
         if (!userId || !message) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'Missing userId or message' }));
@@ -130,11 +170,10 @@ const server = http.createServer(async (req, res) => {
         }
 
         const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${userId}`;
-        
-        // Use native https module to avoid fetch compatibility issues
+
         const https = require('https');
         const url = new URL(topicUrl);
-        
+
         const postData = message;
         const options = {
           hostname: url.hostname,
@@ -174,13 +213,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-
   // --- PIXABAY VIDEO PROXY ---
   if (req.method === 'GET' && req.url.startsWith('/pixabay')) {
     try {
-      const PIXABAY_API_KEY = '58893004-aca5e93b4a9fec879629cee95'; // Move this to process.env later
+      const PIXABAY_API_KEY = '58893004-aca5e93b4a9fec879629cee95';
       const query = 'university,student,technology,africa,education';
-      
+
       const pixabayUrl = `https://pixabay.com/api/videos/?key=${PIXABAY_API_KEY}&q=${encodeURIComponent(query)}&per_page=10&safesearch=true`;
       const response = await fetch(pixabayUrl);
       const data = await response.json();
@@ -191,7 +229,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // Format for the app
       const formatted = data.hits.map((video) => ({
         id: `pixabay-${video.id}`,
         video_url: video.videos.small?.url || video.videos.tiny?.url,
