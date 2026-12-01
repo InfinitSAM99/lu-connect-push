@@ -1,4 +1,5 @@
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const { Expo } = require('expo-server-sdk');
 const { AccessToken } = require('livekit-server-sdk');
@@ -70,8 +71,11 @@ const server = http.createServer(async (req, res) => {
 
         const token = await at.toJwt();
 
+        // Generate the E2EE Shared Key
+        const sharedKey = crypto.randomBytes(32).toString('hex');
+
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ token, url: LIVEKIT_URL }));
+        res.end(JSON.stringify({ token, url: LIVEKIT_URL, sharedKey }));
       } catch (e) {
         console.error('LiveKit error:', e);
         res.writeHead(500, { 'Content-Type': 'application/json' });
