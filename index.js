@@ -117,29 +117,35 @@ const server = http.createServer(async (req, res) => {
         const data = JSON.parse(body);
         const record = data.record || data;
 
+        
         // --- 1. HANDLE INCOMING CALLS ---
         if (data.table === 'active_calls' && record.receiver_id) {
           const receiverId = record.receiver_id;
           const callerId = record.caller_id;
           const callId = record.id;
 
-          const title = 'Incoming LU Connect Call';
-          const message = 'Tap to answer';
-
+          // Send a direct data payload to wake up the app and ring
           const topicUrl = `${NTFY_BASE_URL}/lu-connect-user-${receiverId}`;
           const https = require('https');
           const url = new URL(topicUrl);
+          
+          const payload = JSON.stringify({
+            type: 'incoming_call',
+            callId: callId,
+            callerId: callerId,
+            isIncoming: true
+          });
 
           const options = {
             hostname: url.hostname,
             path: url.pathname,
             method: 'POST',
             headers: {
-              'Title': title,
+              'Title': 'Incoming Call',
               'Priority': 'urgent',
               'Tags': 'phone,ring',
               'Click': `luconnectnative://auth-callback?callId=${callId}&isIncoming=true&callerId=${callerId}`,
-              'Content-Length': Buffer.byteLength(message)
+              'Content-Length': Buffer.byteLength(payload)
             }
           };
 
@@ -149,7 +155,7 @@ const server = http.createServer(async (req, res) => {
               res.on('end', () => resolve({ ok: res.statusCode === 200 }));
             });
             req.on('error', reject);
-            req.write(message);
+            req.write(payload);
             req.end();
           });
 
@@ -157,6 +163,7 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ success: true }));
           return;
         }
+
 
         // --- 2. HANDLE STANDARD NOTIFICATIONS ---
         const userId = record.user_id || data.userId;
